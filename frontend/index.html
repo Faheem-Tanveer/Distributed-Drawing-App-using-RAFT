@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Distributed Drawing Board</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #1e1e1e; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; }
+    h1 { color: #fff; margin-bottom: 16px; font-family: sans-serif; font-size: 1.2rem; }
+    canvas { background: #fff; border-radius: 8px; cursor: crosshair; }
+    #status { color: #aaa; font-family: sans-serif; font-size: 0.85rem; margin-top: 10px; }
+  </style>
+</head>
+<body>
+  <h1>🖊 Distributed Drawing Board</h1>
+  <canvas id="canvas" width="800" height="500"></canvas>
+  <div id="status">Connecting...</div>
+
+  <script>
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+    const status = document.getElementById("status");
+
+    // ─── WebSocket ────────────────────────────────────────────────────────────
+    const ws = new WebSocket("ws://localhost:8080");
+
+    ws.onopen = () => {
+      status.textContent = "Connected to gateway ✅";
+    };
+
+    ws.onclose = () => {
+      status.textContent = "Disconnected ❌";
+    };
+
+    ws.onmessage = (event) => {
+      const { stroke } = JSON.parse(event.data);
+      drawStroke(stroke);
+    };
+
+    // ─── Drawing ──────────────────────────────────────────────────────────────
+    let drawing = false;
+    let currentStroke = [];
+
+    canvas.addEventListener("mousedown", (e) => {
+      drawing = true;
+      currentStroke = [getPos(e)];
+    });
+
+    canvas.addEventListener("mousemove", (e) => {
+      if (!drawing) return;
+      const point = getPos(e);
+      currentStroke.push(point);
+      drawStroke(currentStroke);
+    });
+
+    canvas.addEventListener("mouseup", () => {
+      if (!drawing) return;
+      drawing = false;
+      // send completed stroke to gateway
+      ws.send(JSON.stringify({ stroke: currentStroke }));
+      currentStroke = [];
+    });
+
+    canvas.addEventListener("mouseleave", () => {
+      if (!drawing) return;
+      drawing = false;
+      if (currentStroke.length > 1) {
+        ws.send(JSON.stringify({ stroke: currentStroke }));
+      }
+      currentStroke = [];
+    });
+
+    function getPos(e) {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: e.clientX - rect.left,
+        y: e.clientY - rect.top,
+      };
+    }
+
+    function drawStroke(points) {
+      if (!points || points.length < 2) return;
+      ctx.beginPath();
+      ctx.strokeStyle = "#000";
+      ctx.lineWidth = 2;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.moveTo(points[0].x, points[0].y);
+      for (let i = 1; i < points.length; i++) {
+        ctx.lineTo(points[i].x, points[i].y);
+      }
+      ctx.stroke();
+    }
+  </script>
+</body>
+</html>
